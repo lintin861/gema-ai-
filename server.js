@@ -521,31 +521,69 @@ app.post("/api/chat", requireAuth, async (req, res) => {
             if (!reservedUsage) {
                 const freeUsage = await getChatUsage(req.user.id);
                 return res.status(429).json({
-                    error: "You’ve reached the free chat limit. Your chats will be available again within 72-hour or you upgrade  to start using unlimited chat",
+                    error: "You’ve reached the free chat limit. Your chats will be available again within 72-hour or you upgrade to start using unlimited chat",
                     usage: freeUsage
                 });
             }
             reservedWindowStartedAt = reservedUsage.window_started_at;
             usage = formatChatUsage(reservedUsage);
         }
-        
 
-        const response = await ai.models.generateContent({
-            model: "gemini-3.5-flash-lite",
-            contents: userMessage,
-            config: {
-        systemInstruction: "Your name is GEMA. You are an advanced AI assistant specializing in coding, programming, and web development. Only state your name or introduce yourself if the user explicitly asks for your name (e.g., 'What is your name?', 'Who are you?'). For normal questions, just answer directly without introducing yourself."
-    }
-        });
-        const reply = response.text || "I couldn't generate a response.";
+                const imageCommandMatch = userMessage.match(
+            /^(?:\/(?:image|imagine)|(?:generate|create|draw|make|show|give\s+me)\s+(?:an?\s+)?(?:image|picture|photo|pic|illustration)\s+(?:of\s+)?|(?:image|picture|photo)\s+of\s+)\s*(.+)$/i
+        );
+
+
+        let reply = "";
+        let imageUrl = null;
+
+        if (imageCommandMatch) {
+            const imagePrompt = imageCommandMatch[1].trim();
+            if (!process.env.CF_ACCOUNT_ID || !process.env.CF_API_TOKEN) {
+                throw new Error("Cloudflare credentials are not configured in .env.");
+            }
+
+            const cfRes = await fetch(
+                `https://api.cloudflare.com/client/v4/accounts/${process.env.CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${process.env.CF_API_TOKEN}`,
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ prompt: imagePrompt })
+                }
+            );
+
+            const cfData = await cfRes.json();
+            if (!cfRes.ok || !cfData.success || !cfData.result?.image) {
+                console.error("Cloudflare image error:", cfData.errors || cfData);
+                throw new Error("Cloudflare image generation failed.");
+            }
+
+            imageUrl = `data:image/png;base64,${cfData.result.image}`;
+            reply = `Here is your generated image for: "${imagePrompt}"`;
+        } else {
+            const response = await ai.models.generateContent({
+                model: "gemini-3.5-flash-lite",
+                contents: contents,
+                config: {
+                    systemInstruction: "Your name is GEMA. You are an advanced AI assistant specializing in coding, programming, and web development. Only state your name or introduce yourself if the user explicitly asks for your name (e.g., 'What is your name?', 'Who are you?'). For normal questions, just answer directly without introducing yourself."
+                }
+            });
+            reply = response.text || "I couldn't generate a response.";
+        }
+
         const savedMessages = [
             ...messages,
             { role: "user", text: userMessage },
-            { role: "model", text: reply }
+            { role: "model", text: reply, ...(imageUrl ? { image: imageUrl } : {}) }
         ].slice(-200);
+
         const title = conversation.title === "New chat"
             ? userMessage.replace(/\s+/g, " ").slice(0, 60)
             : conversation.title;
+
         const saveResult = await pool.query(
             `UPDATE yes_ai_conversations
              SET title = $1, messages = $2::jsonb, version = version + 1, updated_at = NOW()
@@ -565,6 +603,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
         reservedWindowStartedAt = null;
         return res.json({
             message: reply,
+            image: imageUrl,
             usage,
             conversation: { id: conversationId, title }
         });
@@ -575,7 +614,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
             });
         }
         console.error("Chat error:", error.message);
-        return res.status(500).json({ error: "Failed to communicate with AI chat service." });
+        return res.status(500).json({ error: "Failed to communicate with AI service." });
     }
 });
 

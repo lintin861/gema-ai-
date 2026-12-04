@@ -77,7 +77,7 @@ function clearConversation(message) {
     chatMessages.appendChild(emptyState);
 }
 
-function appendChatMessage(message, role) {
+function appendChatMessage(message, role, imageUrl = null) {
     const emptyState = chatMessages.querySelector(".chat-empty");
     if (emptyState) {
         emptyState.remove();
@@ -85,7 +85,42 @@ function appendChatMessage(message, role) {
 
     const bubble = document.createElement("div");
     bubble.className = "chat-message chat-message-" + role;
-    bubble.textContent = message;
+
+    if (message) {
+        const textEl = document.createElement("div");
+        textEl.textContent = message;
+        bubble.appendChild(textEl);
+    }
+
+    if (imageUrl) {
+        const imgWrapper = document.createElement("div");
+        imgWrapper.style.marginTop = message ? "10px" : "0";
+
+        const img = document.createElement("img");
+        img.src = imageUrl;
+        img.alt = "Chat image";
+        img.style.maxWidth = "100%";
+        img.style.maxHeight = "360px";
+        img.style.borderRadius = "12px";
+        img.style.display = "block";
+        imgWrapper.appendChild(img);
+
+        if (role === "assistant") {
+            const downloadLink = document.createElement("a");
+            downloadLink.href = imageUrl;
+            downloadLink.download = "gema-generated-image.png";
+            downloadLink.textContent = "⬇ Download Image";
+            downloadLink.style.display = "inline-block";
+            downloadLink.style.marginTop = "6px";
+            downloadLink.style.fontSize = "12px";
+            downloadLink.style.color = "inherit";
+            downloadLink.style.opacity = "0.85";
+            imgWrapper.appendChild(downloadLink);
+        }
+
+        bubble.appendChild(imgWrapper);
+    }
+
     chatMessages.appendChild(bubble);
     chatMessages.scrollTop = chatMessages.scrollHeight;
 }
@@ -132,7 +167,11 @@ async function loadConversation(id, force) {
         conversationTitle.textContent = data.conversation.title;
         clearConversation(data.conversation.messages.length ? "" : "What would you like to talk about?");
         for (const message of data.conversation.messages) {
-            appendChatMessage(message.text, message.role === "user" ? "user" : "assistant");
+            appendChatMessage(
+                message.text,
+                message.role === "user" ? "user" : "assistant",
+                message.image || null
+            );
         }
         history.replaceState(null, "", "/chat.html?chat=" + encodeURIComponent(currentConversationId));
         await loadConversationList();
@@ -216,68 +255,209 @@ chatInput.addEventListener("keydown", function(event) {
     }
 });
 
-// --- File & Attachment State Variables ---
+// --- Modern Pill Composer, Plus Menu, Screenshot Paste & File/Image Uploads ---
 const attachButton = document.getElementById("attachButton");
 const fileInput = document.getElementById("fileInput");
 const fileAttachmentPreview = document.getElementById("fileAttachmentPreview");
 const fileNameText = document.getElementById("fileNameText");
 const removeFileBtn = document.getElementById("removeFileBtn");
+const micButton = document.getElementById("micButton");
 
 let attachedFileContent = null;
 let attachedFileName = null;
+let attachedImageDataUrl = null;
+let plusMenu = null;
 
-attachButton.addEventListener("click", () => {
-    fileInput.click();
-});
-fileInput.addEventListener("change", (event) => {
-    const file = event.target.files[0];
+function setupModernComposerUI() {
+    if (!chatForm || !chatInput) return;
+
+    chatInput.placeholder = "Message GEMA AI or ask it to generate an image...";
+    chatInput.rows = 1;
+    chatInput.style.resize = "none";
+    chatInput.style.overflowY = "hidden";
+
+    // Auto-grow textarea height smoothly
+    chatInput.addEventListener("input", () => {
+        chatInput.style.height = "auto";
+        chatInput.style.height = Math.min(chatInput.scrollHeight, 160) + "px";
+    });
+
+    // Build Plus (+) Dropdown Menu with 3 options
+    if (attachButton) {
+        const menuWrapper = document.createElement("div");
+        menuWrapper.style.position = "relative";
+        menuWrapper.style.display = "inline-flex";
+        menuWrapper.style.alignItems = "center";
+
+        attachButton.parentNode.insertBefore(menuWrapper, attachButton);
+        menuWrapper.appendChild(attachButton);
+
+        plusMenu = document.createElement("div");
+        plusMenu.id = "plusActionMenu";
+        plusMenu.style.display = "none";
+        plusMenu.style.position = "absolute";
+        plusMenu.style.bottom = "calc(100% + 10px)";
+        plusMenu.style.left = "0";
+        plusMenu.style.minWidth = "210px";
+        plusMenu.style.background = "#181926";
+        plusMenu.style.border = "1px solid rgba(139, 92, 246, 0.35)";
+        plusMenu.style.borderRadius = "14px";
+        plusMenu.style.padding = "6px";
+        plusMenu.style.boxShadow = "0 12px 30px rgba(0, 0, 0, 0.45)";
+        plusMenu.style.zIndex = "100";
+        plusMenu.style.flexDirection = "column";
+        plusMenu.style.gap = "4px";
+
+        const options = [
+            {
+                icon: "🖼️",
+                label: "Upload an image",
+                accept: "image/*"
+            },
+            {
+                icon: "📄",
+                label: "Choose a document",
+                accept: ".pdf,.doc,.docx,.txt,.md,.csv,.rtf"
+            },
+            {
+                icon: "📁",
+                label: "Choose a file",
+                accept: "*/*"
+            }
+        ];
+
+        options.forEach(opt => {
+            const item = document.createElement("button");
+            item.type = "button";
+            item.style.display = "flex";
+            item.style.alignItems = "center";
+            item.style.gap = "10px";
+            item.style.width = "100%";
+            item.style.padding = "9px 12px";
+            item.style.background = "transparent";
+            item.style.border = "none";
+            item.style.borderRadius = "10px";
+            item.style.color = "#f1f5f9";
+            item.style.fontSize = "13.5px";
+            item.style.cursor = "pointer";
+            item.style.textAlign = "left";
+            item.innerHTML = `<span>${opt.icon}</span><span>${opt.label}</span>`;
+
+            item.addEventListener("mouseenter", () => {
+                item.style.background = "rgba(139, 92, 246, 0.2)";
+            });
+            item.addEventListener("mouseleave", () => {
+                item.style.background = "transparent";
+            });
+            item.addEventListener("click", (e) => {
+                e.stopPropagation();
+                plusMenu.style.display = "none";
+                if (fileInput) {
+                    fileInput.accept = opt.accept;
+                    fileInput.click();
+                }
+            });
+
+            plusMenu.appendChild(item);
+        });
+
+        menuWrapper.appendChild(plusMenu);
+
+        // Close dropdown when clicking anywhere else
+        document.addEventListener("click", (e) => {
+            if (plusMenu && !menuWrapper.contains(e.target)) {
+                plusMenu.style.display = "none";
+            }
+        });
+    }
+}
+
+setupModernComposerUI();
+
+if (attachButton) {
+    attachButton.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (plusMenu) {
+            const isOpen = plusMenu.style.display === "flex";
+            plusMenu.style.display = isOpen ? "none" : "flex";
+        } else if (fileInput) {
+            fileInput.click();
+        }
+    });
+}
+
+function handleSelectedFile(file) {
     if (!file) return;
 
-    // Check if user is restricted by file quota
-    const hasQuota = Boolean(chatQuota);
-    const unlimited = hasQuota && chatQuota.unlimited;
-    
-    // If you track files uploaded today in chatQuota object from backend:
-    // const filesToday = chatQuota.filesToday || 0;
-    // if (!unlimited && filesToday >= 10) {
-    //     alert("You have reached your 10 free file uploads for today. Upgrade for unlimited file uploads!");
-    //     fileInput.value = "";
-    //     return;
-    // }
-
-    attachedFileName = file.name;
+    attachedFileName = file.name || "screenshot.png";
     const reader = new FileReader();
+    const isImage = file.type.startsWith("image/");
 
     reader.onload = function(e) {
-        attachedFileContent = e.target.result;
-        fileNameText.textContent = `📄 ${attachedFileName}`;
+        if (isImage) {
+            attachedImageDataUrl = e.target.result;
+            attachedFileContent = e.target.result;
+            fileNameText.innerHTML = `<img src="${attachedImageDataUrl}" alt="Preview" style="height:24px;width:24px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:6px;"> ${attachedFileName}`;
+        } else {
+            attachedImageDataUrl = null;
+            attachedFileContent = e.target.result;
+            fileNameText.textContent = `📄 ${attachedFileName}`;
+        }
         fileAttachmentPreview.style.display = "inline-flex";
         chatInput.required = false;
         chatSendButton.disabled = false;
     };
 
-    if (file.type.startsWith("text/") || file.name.match(/\.(js|py|html|css|json|md|txt|csv)$/i)) {
+    if (!isImage && (file.type.startsWith("text/") || attachedFileName.match(/\.(js|py|html|css|json|md|txt|csv)$/i))) {
         reader.readAsText(file);
     } else {
         reader.readAsDataURL(file);
     }
+}
+
+if (fileInput) {
+    fileInput.addEventListener("change", (event) => {
+        const file = event.target.files[0];
+        handleSelectedFile(file);
+    });
+}
+
+// Allow pasting a screenshot directly (Ctrl+V / Cmd+V) into the typing box
+chatInput.addEventListener("paste", (event) => {
+    const items = event.clipboardData?.items;
+    if (!items) return;
+
+    for (const item of items) {
+        if (item.type.startsWith("image/")) {
+            event.preventDefault();
+            const blob = item.getAsFile();
+            if (blob) {
+                const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+                const screenshotFile = new File([blob], `screenshot-${timestamp}.png`, { type: blob.type });
+                handleSelectedFile(screenshotFile);
+            }
+            break;
+        }
+    }
 });
 
-removeFileBtn.addEventListener("click", () => {
-    clearAttachedFile();
-});
+if (removeFileBtn) {
+    removeFileBtn.addEventListener("click", () => {
+        clearAttachedFile();
+    });
+}
 
 function clearAttachedFile() {
     attachedFileContent = null;
     attachedFileName = null;
-    fileInput.value = "";
-    fileAttachmentPreview.style.display = "none";
+    attachedImageDataUrl = null;
+    if (fileInput) fileInput.value = "";
+    if (fileAttachmentPreview) fileAttachmentPreview.style.display = "none";
     chatInput.required = true;
 }
 
 
 // --- Voice-to-Text (Microphone) Logic ---
-const micButton = document.getElementById("micButton");
 let recognition = null;
 
 if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
@@ -288,8 +468,10 @@ if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
     recognition.lang = 'en-US';
 
     recognition.onstart = () => {
-        micButton.classList.add("recording");
-        micButton.title = "Listening... Speak now";
+        if (micButton) {
+            micButton.classList.add("recording");
+            micButton.title = "Listening... Speak now";
+        }
         chatInput.placeholder = "Listening for voice note...";
     };
 
@@ -309,32 +491,82 @@ if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
     recognition.onend = () => {
         stopMic();
     };
-} else {
+} else if (micButton) {
     micButton.style.display = "none";
 }
 
 function stopMic() {
-    micButton.classList.remove("recording");
-    micButton.title = "Voice note";
-    chatInput.placeholder = "Message GEMA AI...";
+    if (micButton) {
+        micButton.classList.remove("recording");
+        micButton.title = "Voice note";
+    }
+    chatInput.placeholder = "Message GEMA AI or ask it to generate an image...";
 }
 
-micButton.addEventListener("click", () => {
-    if (!recognition) {
-        alert("Speech recognition is not supported in your browser.");
-        return;
+if (micButton) {
+    micButton.addEventListener("click", () => {
+        if (!recognition) {
+            alert("Speech recognition is not supported in your browser.");
+            return;
+        }
+        if (micButton.classList.contains("recording")) {
+            recognition.stop();
+            stopMic();
+        } else {
+            chatInput.value = "";
+            recognition.start();
+        }
+    });
+}
+
+// --- Helper: Detect Image Prompts & Show/Remove Loaders ---
+function isImageGenerationPrompt(text) {
+    if (!text) return false;
+    return /\b(generate|create|draw|sketch|paint|render|make|design)\b.*\b(image|picture|photo|illustration|art|logo|drawing|portrait|wallpaper)\b/i.test(text)
+        || /^\/(image|img|draw)\b/i.test(text.trim());
+}
+
+function appendLoadingIndicator(isImageRequest) {
+    const emptyState = chatMessages.querySelector(".chat-empty");
+    if (emptyState) {
+        emptyState.remove();
     }
-    if (micButton.classList.contains("recording")) {
-        recognition.stop();
-        stopMic();
+
+    const wrapper = document.createElement("div");
+    wrapper.id = "activePendingLoader";
+    wrapper.className = "chat-message chat-message-assistant";
+
+    if (isImageRequest) {
+        wrapper.innerHTML = `
+            <div class="gema-sketch-loader">
+                <div class="gema-sketch-shimmer"></div>
+                <div class="gema-sketch-icon">✏️</div>
+                <p class="gema-sketch-label">Sketching out your image...</p>
+            </div>
+        `;
     } else {
-        chatInput.value = "";
-        recognition.start();
+        wrapper.innerHTML = `
+            <div class="gema-thinking-stars" aria-label="GEMA AI is thinking">
+                <span class="gema-star">✦</span>
+                <span class="gema-star">✦</span>
+                <span class="gema-star">✦</span>
+            </div>
+        `;
     }
-});
+
+    chatMessages.appendChild(wrapper);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function removeLoadingIndicator() {
+    const existingLoader = document.getElementById("activePendingLoader");
+    if (existingLoader) {
+        existingLoader.remove();
+    }
+}
 
 
-// --- Form Submit Handler (Properly Nested) ---
+// --- Form Submit Handler ---
 chatForm.addEventListener("submit", async event => {
     event.preventDefault();
     
@@ -348,27 +580,44 @@ chatForm.addEventListener("submit", async event => {
         return;
     }
 
-    // Build final message payload including attached file content if present
+    const previewImageToSend = attachedImageDataUrl;
+    const isImagePrompt = isImageGenerationPrompt(userTypedText);
     const messageToSend = attachedFileContent
-        ? `[Attached File: ${attachedFileName}]\n\`\`\`\n${attachedFileContent}\n\`\`\`\n\n${userTypedText || "Please read and analyze this file."}`
+        ? (attachedImageDataUrl
+            ? `[Attached Image: ${attachedFileName}]\n${userTypedText || "Please analyze this screenshot/image."}`
+            : `[Attached File: ${attachedFileName}]\n\`\`\`\n${attachedFileContent}\n\`\`\`\n\n${userTypedText || "Please read and analyze this file."}`)
         : userTypedText;
 
     chatPending = true;
-    appendChatMessage(userTypedText || `[Attached File: ${attachedFileName}]`, "user");
+    appendChatMessage(
+        userTypedText || `[Attached: ${attachedFileName}]`,
+        "user",
+        previewImageToSend
+    );
     
     // Reset input box and clear attachment preview chip
     chatInput.value = "";
+    chatInput.style.height = "auto";
     clearAttachedFile();
     renderChatControls();
+
+    // Show either the sketching animation or the 3 blinking stars
+    appendLoadingIndicator(isImagePrompt);
 
     try {
         const conversationId = currentConversationId || await createConversation();
         const response = await fetch("/api/chat", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: messageToSend, conversationId })
+            body: JSON.stringify({
+                message: messageToSend,
+                image: previewImageToSend,
+                conversationId
+            })
         });
         const data = await response.json();
+        removeLoadingIndicator();
+
         if (data.usage) {
             updateChatQuota(data.usage);
         }
@@ -376,7 +625,10 @@ chatForm.addEventListener("submit", async event => {
             throw new Error(data.error || "Could not send your message.");
         }
         conversationTitle.textContent = data.conversation.title;
-        appendChatMessage(data.message, "assistant");
+        
+        // Renders both text (data.message) and image (data.image) together when ready
+        appendChatMessage(data.message, "assistant", data.image || null);
+         
         try {
             await loadConversationList();
         } catch (error) {
@@ -388,6 +640,7 @@ chatForm.addEventListener("submit", async event => {
             chatAccessMessage.textContent = error.message;
         }
     } catch (error) {
+        removeLoadingIndicator();
         let submitError = error.message;
         if (currentConversationId) {
             await loadConversation(currentConversationId, true);
@@ -399,6 +652,7 @@ chatForm.addEventListener("submit", async event => {
         }
         chatAccessMessage.textContent = submitError;
     } finally {
+        removeLoadingIndicator();
         chatPending = false;
         renderChatControls();
         if (!chatInput.disabled) {

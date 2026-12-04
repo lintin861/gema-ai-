@@ -1,0 +1,312 @@
+
+/* =========================================
+   GEMA AI - HOMEPAGE DESIGN
+   ========================================= */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html {
+    min-height: 100%;
+    scroll-behavior: smooth;
+}
+
+body {
+    min-height: 100vh;
+    overflow-x: hidden;
+    font-family: Arial, Helvetica, sans-serif;
+    color: #ffffff;
+    background:
+        radial-gradient(ellipse at 78% 48%, rgba(65, 39, 139, 0.25), transparent 48%),
+        radial-gradient(ellipse at 10% 90%, rgba(0, 190, 220, 0.10), transparent 45%),
+        linear-gradient(115deg, #061626, #0b1531 55%, #10112f);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    position: relative;
+}
+
+/* Circuit board background */
+
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.55;
+    background-image:
+        radial-gradient(circle, #50eaff 2px, transparent 3px),
+        linear-gradient(90deg, transparent 48%, rgba(0, 213, 255, 0.24) 49%, transparent 50%),
+        linear-gradient(0deg, transparent 48%, rgba(0, 213, 255, 0.18) 49%, transparent 50%),
+        repeating-linear-gradient(
+            90deg,
+            transparent 0 90px,
+            rgba(0, 192, 235, 0.12) 91px 92px,
+            transparent 93px 180px
+        );
+    background-size:
+        180px 130px,
+        210px 210px,
+        210px 210px,
+        180px 180px;
+    background-position: 30px 20px, center, center, center;
+    mask-image: linear-gradient(to bottom, black, transparent 95%);
+    z-index: 0;
+}
+
+/* Main homepage layout */
+
+main {
+    width: min(100%, 1100px);
+    min-height: 650px;
+    padding: 55px 35px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    position: relative;
+    z-index: 1;
+}
+
+/* Decorative AI brain */
+
+main::before {
+    content: "AI";
+    position: absolute;
+    right: 3%;
+    top: 50%;
+    transform: translateY(-42%);
+    width: 310px;
+    height: 310px;
+    border-radius: 48% 52% 50% 48%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 35px;
+    font-weight: 800;
+    color: #b9faff;
+    text-shadow: 0 0 15px #42eaff;
+    border: 2px solid #50dcff;
+    background:
+        radial-gradient(circle at 30% 30%, rgba(41, 178, 224, 0.3), transparent 45%),
+        radial-gradient(circle at 70% 65%, rgba(92, 78, 185, 0.25), transparent 55%),
+        rgba(10, 42, 77, 0.65);
+    box-shadow:
+        0 0 15px rgba(35, 220, 255, 0.35),
+        0 0 45px rgba(30, 180, 255, 0.15),
+        inset 0 0 40px rgba(48, 190, 255, 0.16);
+    z-index: -1;
+}
+
+/* GEMA AI heading */
+
+.gema-wave {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-bottom: 25px;
+    font-size: clamp(48px, 7vw, 76px);
+    font-weight: 900;
+    letter-spacing: 3px;
+    background: linear-gradient(
+        100deg,
+        #e66aff,
+        #a67aff,
+        #54b9ff,
+        #e36cff
+    );
+    background-size: 250% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: gemaGlow 5s linear infinite;
+    filter: drop-shadow(0 0 12px rgba(192, 95, 255, 0.2));
+}
+
+.gema-wave span {
+    display: inline-block;
+    animation: letterFloat 3s ease-in-out infinite;
+}
+
+.gema-wave span:nth-child(1) { animation-delay: 0s; }
+.gema-wave span:nth-child(2) { animation-delay: .1s; }
+.gema-wave span:nth-child(3) { animation-delay: .2s; }
+.gema-wave span:nth-child(4) { animation-delay: .3s; }
+.gema-wave span:nth-child(5) { animation-delay: .4s; }
+.gema-wave span:nth-child(6) { animation-delay: .5s; }
+
+/* Welcome heading */
+
+main h1 {
+    font-size: clamp(25px, 4vw, 30px);
+    font-weight: 800;
+    margin-bottom: 18px;
+    color: #ffffff;
+    text-shadow: 0 0 15px rgba(255, 255, 255, 0.15);
+}
+
+/* Description */
+
+main p {
+    font-size: 15px;
+    line-height: 1.7;
+    color: #9caed0;
+    margin-bottom: 25px;
+}
+
+/* Action buttons */
+
+.actions {
+    width: min(100%, 370px);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    position: relative;
+    z-index: 2;
+}
+
+.actions a {
+    width: 100%;
+    min-height: 46px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    text-decoration: none;
+    text-transform: uppercase;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    border-radius: 11px;
+    background: rgba(20, 29, 51, 0.85);
+    transition: all 0.3s ease;
+}
+
+.btn-primary {
+    color: #ff6bd6;
+    border: 2px solid #ed65d5;
+    box-shadow:
+        0 0 9px rgba(255, 68, 206, 0.6),
+        inset 0 0 15px rgba(255, 70, 210, 0.08);
+}
+
+.btn-outline {
+    color: #c58aff;
+    border: 2px solid #a86aff;
+    box-shadow:
+        0 0 10px rgba(166, 95, 255, 0.55),
+        inset 0 0 15px rgba(166, 95, 255, 0.08);
+}
+
+.actions a:hover {
+    transform: translateY(-3px);
+    background: rgba(40, 37, 70, 0.95);
+}
+
+.btn-primary:hover {
+    box-shadow: 0 0 25px rgba(255, 68, 206, 0.8);
+}
+
+.btn-outline:hover {
+    box-shadow: 0 0 25px rgba(166, 95, 255, 0.8);
+}
+
+.actions a span {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+/* Setup messages */
+
+#setupMessage {
+    margin-top: 15px;
+    font-size: 13px;
+    color: #64eaff;
+}
+
+/* Animations */
+
+@keyframes gemaGlow {
+    to {
+        background-position: 250% center;
+    }
+}
+
+@keyframes letterFloat {
+    0%, 100% {
+        transform: translateY(0);
+    }
+    50% {
+        transform: translateY(-5px);
+    }
+}
+
+/* Mobile responsive design */
+
+@media (max-width: 700px) {
+    body {
+        min-height: 100vh;
+    }
+
+    main {
+        min-height: 100vh;
+        padding: 35px 22px;
+    }
+
+    main::before {
+        width: 230px;
+        height: 230px;
+        right: 50%;
+        top: 58%;
+        transform: translate(50%, -50%);
+        opacity: 0.4;
+    }
+
+    .gema-wave {
+        font-size: clamp(43px, 12vw, 62px);
+        margin-bottom: 25px;
+        letter-spacing: 2px;
+    }
+
+    main h1 {
+        font-size: 27px;
+    }
+
+    main p {
+        font-size: 14px;
+    }
+
+    .actions {
+        width: 100%;
+        max-width: 370px;
+    }
+
+    .actions a {
+        min-height: 49px;
+    }
+}
+
+@media (max-width: 380px) {
+    .gema-wave {
+        font-size: 39px;
+    }
+
+    main::before {
+        width: 190px;
+        height: 190px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+    }
+}

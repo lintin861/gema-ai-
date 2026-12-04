@@ -2,7 +2,7 @@
   "name": "mybot",
   "version": "1.0.0",
   "description": "",
-  "main": "server.js",
+  "main": "electron.js",
   "dependencies": {
     "@google/genai": "^3.6.0",
     "accepts": "^2.0.0",
@@ -76,11 +76,35 @@
     "wrappy": "^1.0.2"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node server.js"
+  "test": "echo \"Error: no test specified\" && exit 1",
+  "start": "node server.js",
+  "app": "electron .",
+  "dist": "electron-builder --win"
+},
+"build": {
+  "appId": "com.aicalgema.ai",
+  "productName": "AICalGema AI",
+  "directories": {
+    "output": "release"
   },
+  "files": [
+    "electron.js",
+    "package.json"
+  ],
+  "win": {
+    "target": "nsis"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true
+  }
+},
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs"
+  "type": "commonjs",
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
 }

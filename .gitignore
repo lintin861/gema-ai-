@@ -1,2 +1,10 @@
-.env
 node_modules/
+.env
+.env.*
+!.env.example
+release/
+dist/
+build/
+*.log
+.DS_Store
+Thumbs.db
