@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GEMA Video Studio</title>
+    <style>
+      :root {
+        --bg: #0b0f17;
+        --panel: #131a26;
+        --border: #232f45;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #3b82f6;
+        --accent-hover: #2563eb;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          Segoe UI,
+          Roboto,
+          sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 16px 24px;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+      }
+      header a {
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 14px;
+      }
+      header a:hover {
+        color: var(--text);
+      }
+      main {
+        width: 100%;
+        max-width: 760px;
+        margin: 32px auto;
+        padding: 0 16px;
+        display: grid;
+        gap: 20px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 20px;
+      }
+      textarea {
+        width: 100%;
+        min-height: 100px;
+        background: #0b0f17;
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px;
+        font-size: 15px;
+        resize: vertical;
+        margin-top: 10px;
+      }
+      .actions {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 14px;
+        gap: 12px;
+      }
+      button,
+      .download-btn {
+        background: var(--accent);
+        color: #fff;
+        border: none;
+        border-radius: 10px;
+        padding: 11px 18px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-block;
+      }
+      button:hover,
+      .download-btn:hover {
+        background: var(--accent-hover);
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      .status {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .error {
+        color: #f87171;
+      }
+      video {
+        width: 100%;
+        border-radius: 10px;
+        background: #000;
+        margin-top: 12px;
+      }
+      .hidden {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>GEMA Video Studio</strong>
+      <a href="/">← Back to Chat</a>
+    </header>
+
+    <main>
+      <div class="card">
+        <label for="prompt"
+          ><strong>Describe the video you want GEMA to generate</strong></label
+        >
+        <textarea
+          id="prompt"
+          placeholder="Example: Futuristic Lagos skyline at night with neon reflections and flying cars, cinematic drone shot"
+        ></textarea>
+        <div class="actions">
+          <span id="status" class="status"
+            >Ready (Fal.ai generation usually takes 1–3 minutes)</span
+          >
+          <button id="generateBtn">Generate Video</button>
+        </div>
+      </div>
+
+      <div id="resultCard" class="card hidden">
+        <div
+          style="
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+          "
+        >
+          <strong>Generated Video</strong>
+          <a id="downloadLink" class="download-btn" download="gema-video.mp4"
+            >Download MP4</a
+          >
+        </div>
+        <video id="videoPlayer" controls playsinline></video>
+      </div>
+    </main>
+
+    <script>
+      const promptInput = document.getElementById("prompt");
+      const generateBtn = document.getElementById("generateBtn");
+      const statusEl = document.getElementById("status");
+      const resultCard = document.getElementById("resultCard");
+      const videoPlayer = document.getElementById("videoPlayer");
+      const downloadLink = document.getElementById("downloadLink");
+
+      let conversationId = null;
+
+      async function initSession() {
+        const meRes = await fetch("/api/auth/me");
+        if (!meRes.ok) {
+          window.location.href = "/";
+          return;
+        }
+
+        const convRes = await fetch("/api/chat/conversations", {
+          method: "POST",
+        });
+        if (convRes.ok) {
+          const data = await convRes.json();
+          conversationId = data.conversation.id;
+        }
+      }
+
+      generateBtn.addEventListener("click", async () => {
+        const rawPrompt = promptInput.value.trim();
+        if (!rawPrompt || !conversationId) return;
+
+        generateBtn.disabled = true;
+        statusEl.className = "status";
+        statusEl.textContent = "Generating video with Fal.ai... please wait.";
+
+        try {
+          const res = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              conversationId,
+              message: `/video ${rawPrompt}`,
+            }),
+          });
+
+          const data = await res.json();
+          if (!res.ok || !data.video) {
+            throw new Error(data.error || "Video generation failed.");
+          }
+
+          videoPlayer.src = data.video;
+          downloadLink.href = data.video;
+          resultCard.classList.remove("hidden");
+          statusEl.textContent = "Done!";
+        } catch (err) {
+          statusEl.className = "status error";
+          statusEl.textContent = err.message;
+        } finally {
+          generateBtn.disabled = false;
+        }
+      });
+
+      initSession();
+    </script>
+  </body>
+</html>

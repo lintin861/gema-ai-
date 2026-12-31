@@ -7,6 +7,7 @@ const chatAccessMessage = document.getElementById("chatAccessMessage");
 const userEmail = document.getElementById("userEmail");
 const logoutButton = document.getElementById("logoutButton");
 const upgradeLink = document.getElementById("upgradeLink");
+const adminLink = document.getElementById("adminLink");
 const newChatButton = document.getElementById("newChatButton");
 const recentChats = document.getElementById("recentChats");
 const recentStatus = document.getElementById("recentStatus");
@@ -51,11 +52,14 @@ function renderChatControls() {
     }
 }
 
-function setUser(user) {
+function setUser(user, isAdmin = false) {
     currentUser = user;
     chatQuota = null;
     userEmail.hidden = !user;
     userEmail.textContent = user ? user.email : "";
+    if (adminLink) {
+        adminLink.hidden = !isAdmin;
+    }
     renderChatControls();
 }
 
@@ -77,7 +81,7 @@ function clearConversation(message) {
     chatMessages.appendChild(emptyState);
 }
 
-function appendChatMessage(message, role, imageUrl = null) {
+function appendChatMessage(message, role, imageUrl = null, videoUrl = null) {
     const emptyState = chatMessages.querySelector(".chat-empty");
     if (emptyState) {
         emptyState.remove();
@@ -119,6 +123,35 @@ function appendChatMessage(message, role, imageUrl = null) {
         }
 
         bubble.appendChild(imgWrapper);
+    }
+
+    if (videoUrl) {
+        const videoWrapper = document.createElement("div");
+        videoWrapper.style.marginTop = message || imageUrl ? "10px" : "0";
+
+        const video = document.createElement("video");
+        video.src = videoUrl;
+        video.controls = true;
+        video.playsInline = true;
+        video.style.maxWidth = "100%";
+        video.style.borderRadius = "12px";
+        video.style.display = "block";
+        videoWrapper.appendChild(video);
+
+        if (role === "assistant") {
+            const downloadLink = document.createElement("a");
+            downloadLink.href = videoUrl;
+            downloadLink.download = "gema-generated-video.mp4";
+            downloadLink.textContent = "⬇ Download Video";
+            downloadLink.style.display = "inline-block";
+            downloadLink.style.marginTop = "6px";
+            downloadLink.style.fontSize = "12px";
+            downloadLink.style.color = "inherit";
+            downloadLink.style.opacity = "0.85";
+            videoWrapper.appendChild(downloadLink);
+        }
+
+        bubble.appendChild(videoWrapper);
     }
 
     chatMessages.appendChild(bubble);
@@ -170,7 +203,8 @@ async function loadConversation(id, force) {
             appendChatMessage(
                 message.text,
                 message.role === "user" ? "user" : "assistant",
-                message.image || null
+                message.image || null,
+                message.video || null
             );
         }
         history.replaceState(null, "", "/chat.html?chat=" + encodeURIComponent(currentConversationId));
@@ -220,7 +254,7 @@ async function refreshAuthState() {
         throw new Error(data.error || "Could not check your account.");
     }
 
-    setUser(data.user);
+    setUser(data.user, data.isAdmin === true);
     await Promise.all([loadChatQuota(), loadConversationList()]);
     const conversationId = new URLSearchParams(window.location.search).get("chat");
     if (conversationId) {
@@ -271,7 +305,7 @@ let plusMenu = null;
 function setupModernComposerUI() {
     if (!chatForm || !chatInput) return;
 
-    chatInput.placeholder = "Message GEMA AI or ask it to generate an image...";
+    chatInput.placeholder = "Message GEMA AI or ask it to generate an image or video...";
     chatInput.rows = 1;
     chatInput.style.resize = "none";
     chatInput.style.overflowY = "hidden";
@@ -500,7 +534,7 @@ function stopMic() {
         micButton.classList.remove("recording");
         micButton.title = "Voice note";
     }
-    chatInput.placeholder = "Message GEMA AI or ask it to generate an image...";
+    chatInput.placeholder = "Message GEMA AI or ask it to generate an image or video...";
 }
 
 if (micButton) {
@@ -626,8 +660,8 @@ chatForm.addEventListener("submit", async event => {
         }
         conversationTitle.textContent = data.conversation.title;
         
-        // Renders both text (data.message) and image (data.image) together when ready
-        appendChatMessage(data.message, "assistant", data.image || null);
+        // Renders text and any generated image or video together when ready
+        appendChatMessage(data.message, "assistant", data.image || null, data.video || null);
          
         try {
             await loadConversationList();

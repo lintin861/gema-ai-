@@ -18,7 +18,11 @@ const AUTH_COOKIE = "auth_token";
 const AUTH_TOKEN_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
 const FREE_CHAT_LIMIT = 100;
 const CHAT_UNLOCK_PRICE_USD = 10;
+const FAL_QUEUE_BASE_URL = "https://queue.fal.run";
+const FAL_VIDEO_TIMEOUT_MS = 5 * 60 * 1000;
+const FAL_POLL_INTERVAL_MS = 2000;
 
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "256kb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -72,6 +76,26 @@ async function ensureSchema() {
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
+
+            CREATE TABLE IF NOT EXISTS yes_ai_admin_activity (
+                id UUID PRIMARY KEY,
+                user_id UUID REFERENCES yes_ai_users(id) ON DELETE SET NULL,
+                conversation_id UUID,
+                event_type TEXT NOT NULL,
+                outcome TEXT NOT NULL CHECK (outcome IN ('success', 'failed')),
+                prompt TEXT NOT NULL,
+                response TEXT NOT NULL DEFAULT '',
+                error_message TEXT NOT NULL DEFAULT '',
+                ip_address INET,
+                user_agent TEXT NOT NULL DEFAULT '',
+                browser TEXT NOT NULL DEFAULT 'Unknown',
+                platform TEXT NOT NULL DEFAULT 'Unknown',
+                device_type TEXT NOT NULL DEFAULT 'Unknown',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+
+            CREATE INDEX IF NOT EXISTS yes_ai_admin_activity_created_at_idx
+                ON yes_ai_admin_activity (created_at DESC);
         `).catch(error => {
             schemaPromise = null;
             throw error;
@@ -278,6 +302,142 @@ function readAuthCookie(req) {
     return null;
 }
 
+class FalVideoError extends Error {
+    constructor(message, statusCode = 502) {
+        super(message);
+        this.statusCode = statusCode;
+    }
+}
+
+class ImageGenerationError extends Error {
+    constructor(message, statusCode = 502) {
+        super(message);
+        this.statusCode = statusCode;
+    }
+}
+
+function getFalVideoModel() {
+    const model = process.env.FAL_VIDEO_MODEL || "fal-ai/minimax/video-01-live";
+    if (!/^[a-z0-9-]+\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/i.test(model)) {
+        throw new FalVideoError("FAL_VIDEO_MODEL is invalid.", 503);
+    }
+    return model;
+}
+
+async function parseFalResponse(response) {
+    const rawText = await response.text();
+    let data = {};
+    if (rawText) {
+        try {
+            data = JSON.parse(rawText);
+        } catch {
+            throw new FalVideoError(`Fal.ai returned an invalid response (HTTP ${response.status}).`);
+        }
+    }
+    return data;
+}
+
+function getFalErrorMessage(data, fallback) {
+    if (typeof data.detail === "string") {
+        return data.detail;
+    }
+    if (typeof data.error === "string") {
+        return data.error;
+    }
+    if (Array.isArray(data.detail) && data.detail[0]?.msg) {
+        return data.detail[0].msg;
+    }
+    return fallback;
+}
+
+function validateFalQueueUrl(url) {
+    if (typeof url !== "string") {
+        throw new FalVideoError("Fal.ai did not return a valid request URL.");
+    }
+
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:"
+        || !["queue.fal.run", "queue.falrun.com"].includes(parsed.hostname)) {
+        throw new FalVideoError("Fal.ai returned an invalid request URL.");
+    }
+    return parsed.toString();
+}
+
+async function generateFalVideo(prompt) {
+    if (!process.env.FAL_KEY) {
+        throw new FalVideoError("FAL_KEY is not configured in .env.", 503);
+    }
+
+    const model = getFalVideoModel();
+    const submitRes = await fetch(`${FAL_QUEUE_BASE_URL}/${model}`, {
+        method: "POST",
+        headers: {
+            Authorization: `Key ${process.env.FAL_KEY}`,
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            prompt,
+            enable_safety_checker: true,
+            prompt_optimizer: true
+        }),
+        signal: AbortSignal.timeout(30_000)
+    });
+    const submitData = await parseFalResponse(submitRes);
+    if (!submitRes.ok) {
+        throw new FalVideoError(
+            getFalErrorMessage(submitData, "Fal.ai could not start video generation.")
+        );
+    }
+
+    const statusUrl = validateFalQueueUrl(submitData.status_url);
+    const responseUrl = validateFalQueueUrl(submitData.response_url);
+    const deadline = Date.now() + FAL_VIDEO_TIMEOUT_MS;
+
+    while (Date.now() < deadline) {
+        const statusRes = await fetch(statusUrl, {
+            headers: { Authorization: `Key ${process.env.FAL_KEY}` },
+            signal: AbortSignal.timeout(30_000)
+        });
+        const statusData = await parseFalResponse(statusRes);
+        if (!statusRes.ok) {
+            throw new FalVideoError(
+                getFalErrorMessage(statusData, "Fal.ai could not check video generation status.")
+            );
+        }
+
+        if (statusData.status === "COMPLETED") {
+            if (statusData.error) {
+                throw new FalVideoError(statusData.error);
+            }
+
+            const resultRes = await fetch(responseUrl, {
+                headers: { Authorization: `Key ${process.env.FAL_KEY}` },
+                signal: AbortSignal.timeout(30_000)
+            });
+            const resultData = await parseFalResponse(resultRes);
+            if (!resultRes.ok) {
+                throw new FalVideoError(
+                    getFalErrorMessage(resultData, "Fal.ai could not retrieve the generated video.")
+                );
+            }
+
+            const videoUrl = resultData.video?.url;
+            if (typeof videoUrl !== "string" || !/^https:\/\/.+/i.test(videoUrl)) {
+                throw new FalVideoError("Fal.ai returned a video without a valid URL.");
+            }
+            return videoUrl;
+        }
+
+        if (statusData.status !== "IN_QUEUE" && statusData.status !== "IN_PROGRESS") {
+            throw new FalVideoError("Fal.ai returned an unexpected video generation status.");
+        }
+
+        await new Promise(resolve => setTimeout(resolve, FAL_POLL_INTERVAL_MS));
+    }
+
+    throw new FalVideoError("Fal.ai video generation timed out.", 504);
+}
+
 async function requireAuth(req, res, next) {
     if (!(await ensureAuthInfrastructure(res))) {
         return;
@@ -311,6 +471,103 @@ async function requireAuth(req, res, next) {
 
 function normalizeEmail(email) {
     return typeof email === "string" ? email.trim().toLowerCase() : "";
+}
+
+function isAdminEmail(email) {
+    const adminEmail = normalizeEmail(process.env.ADMIN_EMAIL);
+    return adminEmail.length > 0 && normalizeEmail(email) === adminEmail;
+}
+
+function requireAdmin(req, res, next) {
+    if (!normalizeEmail(process.env.ADMIN_EMAIL)) {
+        return res.status(503).json({ error: "Admin access is not configured. Set ADMIN_EMAIL on the server." });
+    }
+    if (!isAdminEmail(req.user.email)) {
+        return res.status(403).json({ error: "Administrator access required." });
+    }
+    res.setHeader("Cache-Control", "no-store");
+    return next();
+}
+
+function getClientDetails(req) {
+    const userAgent = String(req.get("user-agent") || "").slice(0, 1000);
+    let browser = "Unknown";
+    let match = userAgent.match(/Edg\/([\d.]+)/i);
+    if (match) {
+        browser = `Edge ${match[1]}`;
+    } else {
+        match = userAgent.match(/(?:Chrome|CriOS)\/([\d.]+)/i);
+        if (match) {
+            browser = `Chrome ${match[1]}`;
+        } else {
+            match = userAgent.match(/(?:Firefox|FxiOS)\/([\d.]+)/i);
+            if (match) {
+                browser = `Firefox ${match[1]}`;
+            } else {
+                match = userAgent.match(/Version\/([\d.]+).*Safari/i);
+                if (match) {
+                    browser = `Safari ${match[1]}`;
+                }
+            }
+        }
+    }
+
+    let platform = "Unknown";
+    if (/Android/i.test(userAgent)) {
+        platform = "Android";
+    } else if (/(?:iPhone|iPad|iPod)/i.test(userAgent)) {
+        platform = "iOS";
+    } else if (/Windows/i.test(userAgent)) {
+        platform = "Windows";
+    } else if (/Macintosh|Mac OS/i.test(userAgent)) {
+        platform = "macOS";
+    } else if (/Linux/i.test(userAgent)) {
+        platform = "Linux";
+    }
+
+    let deviceType = "Desktop";
+    if (/iPad|Tablet/i.test(userAgent) || (/Android/i.test(userAgent) && !/Mobile/i.test(userAgent))) {
+        deviceType = "Tablet";
+    } else if (/Mobi|iPhone|iPod|Android/i.test(userAgent)) {
+        deviceType = "Mobile";
+    }
+
+    return {
+        ipAddress: req.ip || null,
+        userAgent,
+        browser,
+        platform,
+        deviceType
+    };
+}
+
+async function recordAdminActivity(req, activity) {
+    const client = getClientDetails(req);
+    try {
+        await pool.query(
+            `INSERT INTO yes_ai_admin_activity
+                (id, user_id, conversation_id, event_type, outcome, prompt, response,
+                 error_message, ip_address, user_agent, browser, platform, device_type)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+            [
+                crypto.randomUUID(),
+                activity.userId || (req.user ? req.user.id : null),
+                activity.conversationId,
+                activity.eventType,
+                activity.outcome,
+                activity.prompt,
+                activity.response || "",
+                activity.errorMessage || "",
+                client.ipAddress,
+                client.userAgent,
+                client.browser,
+                client.platform,
+                client.deviceType
+            ]
+        );
+    } catch (error) {
+        console.error("Admin activity logging error:", error.message);
+    }
 }
 
 function isValidEmail(email) {
@@ -362,6 +619,12 @@ app.post("/api/auth/register", async (req, res) => {
         await client.query("COMMIT");
         transactionStarted = false;
 
+        await recordAdminActivity(req, {
+            userId: result.rows[0].id,
+            eventType: "signup",
+            outcome: "success",
+            prompt: "Account registered."
+        });
         return setUserSession(res, result.rows[0]);
     } catch (error) {
         if (client && transactionStarted) {
@@ -398,6 +661,12 @@ app.post("/api/auth/login", async (req, res) => {
         if (!user || !(await verifyPassword(password, user.password_hash))) {
             return res.status(401).json({ error: "Email or password is incorrect." });
         }
+        await recordAdminActivity(req, {
+            userId: user.id,
+            eventType: "login",
+            outcome: "success",
+            prompt: "Successful sign-in."
+        });
         return setUserSession(res, user);
     } catch (error) {
         console.error("Login error:", error.message);
@@ -405,8 +674,13 @@ app.post("/api/auth/login", async (req, res) => {
     }
 });
 
-app.get("/api/auth/me", requireAuth, (req, res) => {
-    return res.json({ user: req.user });
+app.get("/api/auth/me", requireAuth, async (req, res) => {
+    await recordAdminActivity(req, {
+        eventType: "session",
+        outcome: "success",
+        prompt: "Authenticated session check."
+    });
+    return res.json({ user: req.user, isAdmin: isAdminEmail(req.user.email) });
 });
 
 app.post("/api/auth/logout", (req, res) => {
@@ -482,6 +756,129 @@ app.get("/api/chat/conversations/:id", requireAuth, async (req, res) => {
     }
 });
 
+app.get("/api/admin/overview", requireAuth, requireAdmin, async (req, res) => {
+    try {
+        const [users, conversations, activity, payments, recentUsers, recentActivity, recentConversations, recentPayments] = await Promise.all([
+            pool.query(
+                `SELECT COUNT(*)::int AS total,
+                        COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::int AS new_last_7_days
+                 FROM yes_ai_users`
+            ),
+            pool.query(
+                `SELECT COUNT(*)::int AS total,
+                        COUNT(*) FILTER (WHERE updated_at >= NOW() - INTERVAL '24 hours')::int AS active_last_24_hours
+                 FROM yes_ai_conversations`
+            ),
+            pool.query(
+                `SELECT COUNT(*)::int AS total,
+                        COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '24 hours')::int AS last_24_hours,
+                        COUNT(*) FILTER (WHERE outcome = 'failed')::int AS failed
+                 FROM yes_ai_admin_activity`
+            ),
+            pool.query(
+                `SELECT COUNT(*) FILTER (WHERE status = 'paid')::int AS paid,
+                        COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
+                        COUNT(*) FILTER (WHERE status = 'failed')::int AS failed,
+                        COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0)::numeric AS revenue
+                 FROM yes_ai_billing_orders`
+            ),
+            pool.query(
+                `SELECT u.id, u.email, u.created_at, latest_activity.ip_address,
+                        latest_activity.browser, latest_activity.platform,
+                        latest_activity.device_type, latest_activity.created_at AS last_seen_at
+                 FROM yes_ai_users u
+                 LEFT JOIN LATERAL (
+                     SELECT ip_address, browser, platform, device_type, created_at
+                     FROM yes_ai_admin_activity
+                     WHERE user_id = u.id
+                     ORDER BY created_at DESC
+                     LIMIT 1
+                 ) latest_activity ON TRUE
+                 ORDER BY u.created_at DESC
+                 LIMIT 100`
+            ),
+            pool.query(
+                `SELECT a.id, u.email, a.event_type, a.outcome, a.prompt, a.response,
+                        a.error_message, a.ip_address, a.user_agent, a.browser, a.platform,
+                        a.device_type, a.created_at
+                 FROM yes_ai_admin_activity a
+                 LEFT JOIN yes_ai_users u ON u.id = a.user_id
+                 ORDER BY a.created_at DESC
+                 LIMIT 100`
+            ),
+            pool.query(
+                `SELECT c.id, c.title, u.email, jsonb_array_length(c.messages) AS message_count,
+                        c.updated_at
+                 FROM yes_ai_conversations c
+                 JOIN yes_ai_users u ON u.id = c.user_id
+                 ORDER BY c.updated_at DESC
+                 LIMIT 100`
+            ),
+            pool.query(
+                `SELECT o.id, u.email, o.status, o.amount, o.currency, o.created_at
+                 FROM yes_ai_billing_orders o
+                 JOIN yes_ai_users u ON u.id = o.user_id
+                 ORDER BY o.created_at DESC
+                 LIMIT 100`
+            )
+        ]);
+
+        return res.json({
+            stats: {
+                users: users.rows[0],
+                conversations: conversations.rows[0],
+                activity: activity.rows[0],
+                payments: payments.rows[0]
+            },
+            recentUsers: recentUsers.rows,
+            recentActivity: recentActivity.rows,
+            recentConversations: recentConversations.rows,
+            recentPayments: recentPayments.rows
+        });
+    } catch (error) {
+        console.error("Admin overview error:", error.message);
+        return res.status(500).json({ error: "Could not load the admin dashboard." });
+    }
+});
+
+app.get("/api/admin/conversations/:id", requireAuth, requireAdmin, async (req, res) => {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
+        return res.status(400).json({ error: "Invalid chat ID." });
+    }
+
+    try {
+        const result = await pool.query(
+            `SELECT c.id, c.title, c.messages, c.created_at, c.updated_at, u.email
+             FROM yes_ai_conversations c
+             JOIN yes_ai_users u ON u.id = c.user_id
+             WHERE c.id = $1`,
+            [req.params.id]
+        );
+        if (result.rows.length === 0) {
+            return res.status(404).json({ error: "Chat not found." });
+        }
+        const conversation = result.rows[0];
+        return res.json({
+            conversation: {
+                id: conversation.id,
+                title: conversation.title,
+                email: conversation.email,
+                createdAt: conversation.created_at,
+                updatedAt: conversation.updated_at,
+                messages: conversation.messages.map(message => ({
+                    role: message.role,
+                    text: message.text,
+                    asImage: Boolean(message.image),
+                    hasVideo: Boolean(message.video)
+                }))
+            }
+        });
+    } catch (error) {
+        console.error("Admin conversation error:", error.message);
+        return res.status(500).json({ error: "Could not load this chat history." });
+    }
+});
+
 app.post("/api/chat", requireAuth, async (req, res) => {
     const userMessage = typeof req.body?.message === "string" ? req.body.message.trim() : "";
     if (!userMessage || userMessage.length > 10000) {
@@ -493,6 +890,20 @@ app.post("/api/chat", requireAuth, async (req, res) => {
         return res.status(400).json({ error: "A valid chat ID is required." });
     }
 
+    const imageCommandMatch = userMessage.match(
+        /^(?:\/(?:image|imagine)|(?:generate|create|draw|make|show|give\s+me)\s+(?:an?\s+)?(?:image|picture|photo|pic|illustration)\s+(?:of\s+)?|(?:image|picture|photo)\s+of\s+)\s*(.+)$/i
+    );
+    const videoCommandMatch = userMessage.match(
+        /^(?:\/video|(?:generate|create|make|render|show|give\s+me)\s+(?:an?\s+)?(?:video|clip|animation)\s+(?:of\s+)?|(?:video|clip)\s+of\s+)\s*(.+)$/i
+    );
+    const eventType = imageCommandMatch
+        ? "image_generation"
+        : videoCommandMatch
+            ? "video_generation"
+            : "chat";
+    let activityOutcome = "failed";
+    let activityResponse = "";
+    let activityError = "";
     let reservedWindowStartedAt;
     try {
         const conversationResult = await pool.query(
@@ -520,6 +931,14 @@ app.post("/api/chat", requireAuth, async (req, res) => {
             const reservedUsage = await reserveChatPrompt(req.user.id);
             if (!reservedUsage) {
                 const freeUsage = await getChatUsage(req.user.id);
+                activityError = "Free chat limit reached.";
+                await recordAdminActivity(req, {
+                    conversationId,
+                    eventType,
+                    outcome: activityOutcome,
+                    prompt: userMessage,
+                    errorMessage: activityError
+                });
                 return res.status(429).json({
                     error: "You’ve reached the free chat limit. Your chats will be available again within 72-hour or you upgrade to start using unlimited chat",
                     usage: freeUsage
@@ -529,18 +948,24 @@ app.post("/api/chat", requireAuth, async (req, res) => {
             usage = formatChatUsage(reservedUsage);
         }
 
-                const imageCommandMatch = userMessage.match(
-            /^(?:\/(?:image|imagine)|(?:generate|create|draw|make|show|give\s+me)\s+(?:an?\s+)?(?:image|picture|photo|pic|illustration)\s+(?:of\s+)?|(?:image|picture|photo)\s+of\s+)\s*(.+)$/i
-        );
-
-
         let reply = "";
         let imageUrl = null;
+        let videoUrl = null;
 
         if (imageCommandMatch) {
             const imagePrompt = imageCommandMatch[1].trim();
-            if (!process.env.CF_ACCOUNT_ID || !process.env.CF_API_TOKEN) {
-                throw new Error("Cloudflare credentials are not configured in .env.");
+            const missingImageConfig = [];
+            if (!process.env.CF_ACCOUNT_ID) {
+                missingImageConfig.push("CF_ACCOUNT_ID");
+            }
+            if (!process.env.CF_API_TOKEN) {
+                missingImageConfig.push("CF_API_TOKEN");
+            }
+            if (missingImageConfig.length > 0) {
+                throw new ImageGenerationError(
+                    `Image generation is not configured on this server. Add ${missingImageConfig.join(" and ")} to the hosting environment.`,
+                    503
+                );
             }
 
             const cfRes = await fetch(
@@ -558,11 +983,17 @@ app.post("/api/chat", requireAuth, async (req, res) => {
             const cfData = await cfRes.json();
             if (!cfRes.ok || !cfData.success || !cfData.result?.image) {
                 console.error("Cloudflare image error:", cfData.errors || cfData);
-                throw new Error("Cloudflare image generation failed.");
+                throw new ImageGenerationError(
+                    "Cloudflare image generation failed. Check the Cloudflare account ID, API token, Workers AI permissions, and server logs."
+                );
             }
 
             imageUrl = `data:image/png;base64,${cfData.result.image}`;
             reply = `Here is your generated image for: "${imagePrompt}"`;
+        } else if (videoCommandMatch) {
+            const videoPrompt = videoCommandMatch[1].trim();
+            videoUrl = await generateFalVideo(videoPrompt);
+            reply = `Here is your generated video for: "${videoPrompt}"`;
         } else {
             const response = await ai.models.generateContent({
                 model: "gemini-3.5-flash-lite",
@@ -577,7 +1008,12 @@ app.post("/api/chat", requireAuth, async (req, res) => {
         const savedMessages = [
             ...messages,
             { role: "user", text: userMessage },
-            { role: "model", text: reply, ...(imageUrl ? { image: imageUrl } : {}) }
+            {
+                role: "model",
+                text: reply,
+                ...(imageUrl ? { image: imageUrl } : {}),
+                ...(videoUrl ? { video: videoUrl } : {})
+            }
         ].slice(-200);
 
         const title = conversation.title === "New chat"
@@ -598,12 +1034,29 @@ app.post("/api/chat", requireAuth, async (req, res) => {
                 });
                 reservedWindowStartedAt = null;
             }
+            await recordAdminActivity(req, {
+                conversationId,
+                eventType,
+                outcome: activityOutcome,
+                prompt: userMessage,
+                errorMessage: "This chat changed in another tab."
+            });
             return res.status(409).json({ error: "This chat changed in another tab. Reload it and try again." });
         }
         reservedWindowStartedAt = null;
+        activityOutcome = "success";
+        activityResponse = reply;
+        await recordAdminActivity(req, {
+            conversationId,
+            eventType,
+            outcome: activityOutcome,
+            prompt: userMessage,
+            response: activityResponse
+        });
         return res.json({
             message: reply,
             image: imageUrl,
+            video: videoUrl,
             usage,
             conversation: { id: conversationId, title }
         });
@@ -614,6 +1067,21 @@ app.post("/api/chat", requireAuth, async (req, res) => {
             });
         }
         console.error("Chat error:", error.message);
+        activityError = error instanceof FalVideoError
+            ? error.message
+            : error instanceof Error
+                ? error.message
+                : "Unknown chat error.";
+        await recordAdminActivity(req, {
+            conversationId,
+            eventType,
+            outcome: activityOutcome,
+            prompt: userMessage,
+            errorMessage: activityError
+        });
+        if (error instanceof FalVideoError || error instanceof ImageGenerationError) {
+            return res.status(error.statusCode).json({ error: error.message });
+        }
         return res.status(500).json({ error: "Failed to communicate with AI service." });
     }
 });

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en" data-page="users">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>GEMA AI — Admin users</title>
+    <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+    <main class="admin-shell">
+        <header class="admin-header">
+            <div>
+                <a class="brand" href="/chat.html">GEMA AI</a>
+                <p class="eyebrow">ADMINISTRATION</p>
+                <h1>Users</h1>
+            </div>
+            <nav class="header-actions" aria-label="Account navigation">
+                <a class="nav-link" href="/chat.html">Back to chat</a>
+                <button id="logoutButton" type="button">Sign out</button>
+            </nav>
+        </header>
+        <nav class="page-nav" aria-label="Admin pages">
+            <a data-page-link="overview" href="/admin.html">Overview</a>
+            <a data-page-link="users" href="/admin-users.html">Users</a>
+            <a data-page-link="activity" href="/admin-activity.html">Activity</a>
+            <a data-page-link="payments" href="/admin-payments.html">Payments</a>
+            <a data-page-link="conversations" href="/admin-conversations.html">Conversations</a>
+        </nav>
+        <p id="dashboardStatus" class="status" role="status">Loading users…</p>
+        <section class="panel">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">ACCOUNT ACTIVITY</p>
+                    <h2>Recent signups</h2>
+                </div>
+                <p id="userSummary"></p>
+            </div>
+            <p class="section-note">IP and device details are shown after a user signs in or visits while signed in. Historical IPs cannot be recovered. Browsers can distinguish mobile/tablet from a computer, but usually cannot tell a laptop from a desktop PC.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Account</th><th>Created</th><th>Last seen</th><th>IP address</th><th>Browser</th><th>Device / OS</th></tr></thead>
+                    <tbody id="userRows"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+    <script src="/admin.js"></script>
+</body>
+</html>

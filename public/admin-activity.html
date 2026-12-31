@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" data-page="activity">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>GEMA AI — Admin activity</title>
+    <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+    <main class="admin-shell">
+        <header class="admin-header">
+            <div>
+                <a class="brand" href="/chat.html">GEMA AI</a>
+                <p class="eyebrow">ADMINISTRATION</p>
+                <h1>Activity</h1>
+            </div>
+            <nav class="header-actions" aria-label="Account navigation">
+                <a class="nav-link" href="/chat.html">Back to chat</a>
+                <button id="logoutButton" type="button">Sign out</button>
+            </nav>
+        </header>
+        <nav class="page-nav" aria-label="Admin pages">
+            <a data-page-link="overview" href="/admin.html">Overview</a>
+            <a data-page-link="users" href="/admin-users.html">Users</a>
+            <a data-page-link="activity" href="/admin-activity.html">Activity</a>
+            <a data-page-link="payments" href="/admin-payments.html">Payments</a>
+            <a data-page-link="conversations" href="/admin-conversations.html">Conversations</a>
+        </nav>
+        <p id="dashboardStatus" class="status" role="status">Loading activity…</p>
+        <section class="panel">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">SUPPORT AND DIAGNOSTICS</p>
+                    <h2>Chat and generation activity</h2>
+                </div>
+                <p>Shows sign-ins, prompts, responses, generation outcomes, errors, request IP, and browser-reported device details.</p>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>Time</th><th>User</th><th>Activity</th><th>Result</th><th>Prompt / response / error</th><th>IP</th><th>Browser / device</th></tr>
+                    </thead>
+                    <tbody id="activityRows"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+    <script src="/admin.js"></script>
+</body>
+</html>

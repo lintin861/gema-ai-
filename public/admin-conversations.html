@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" data-page="conversations">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>GEMA AI — Admin conversations</title>
+    <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+    <main class="admin-shell">
+        <header class="admin-header">
+            <div>
+                <a class="brand" href="/chat.html">GEMA AI</a>
+                <p class="eyebrow">ADMINISTRATION</p>
+                <h1>Conversations</h1>
+            </div>
+            <nav class="header-actions" aria-label="Account navigation">
+                <a class="nav-link" href="/chat.html">Back to chat</a>
+                <button id="logoutButton" type="button">Sign out</button>
+            </nav>
+        </header>
+        <nav class="page-nav" aria-label="Admin pages">
+            <a data-page-link="overview" href="/admin.html">Overview</a>
+            <a data-page-link="users" href="/admin-users.html">Users</a>
+            <a data-page-link="activity" href="/admin-activity.html">Activity</a>
+            <a data-page-link="payments" href="/admin-payments.html">Payments</a>
+            <a data-page-link="conversations" href="/admin-conversations.html">Conversations</a>
+        </nav>
+        <p id="dashboardStatus" class="status" role="status">Loading conversations…</p>
+        <section class="panel">
+            <div class="section-heading">
+                <div><p class="eyebrow">CHAT HISTORY</p><h2>Recent conversations</h2></div>
+                <p>Stored conversations include older history. Historical IP addresses were not recorded.</p>
+            </div>
+            <div id="conversationList" class="conversation-list"></div>
+            <div id="conversationDetail" class="conversation-detail" hidden></div>
+        </section>
+    </main>
+    <script src="/admin.js"></script>
+</body>
+</html>

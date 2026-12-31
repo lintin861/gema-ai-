@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en" data-page="overview">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>GEMA AI — Admin overview</title>
+    <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+    <main class="admin-shell">
+        <header class="admin-header">
+            <div>
+                <a class="brand" href="/chat.html">GEMA AI</a>
+                <p class="eyebrow">ADMINISTRATION</p>
+                <h1>Overview</h1>
+            </div>
+            <nav class="header-actions" aria-label="Account navigation">
+                <a class="nav-link" href="/chat.html">Back to chat</a>
+                <button id="logoutButton" type="button">Sign out</button>
+            </nav>
+        </header>
+
+        <nav class="page-nav" aria-label="Admin pages">
+            <a data-page-link="overview" href="/admin.html">Overview</a>
+            <a data-page-link="users" href="/admin-users.html">Users</a>
+            <a data-page-link="activity" href="/admin-activity.html">Activity</a>
+            <a data-page-link="payments" href="/admin-payments.html">Payments</a>
+            <a data-page-link="conversations" href="/admin-conversations.html">Conversations</a>
+        </nav>
+
+        <p id="dashboardStatus" class="status" role="status">Loading dashboard…</p>
+
+        <section class="stats-grid" aria-label="Service metrics">
+            <article class="stat-card">
+                <span>Total accounts</span>
+                <strong id="userTotal">—</strong>
+                <small id="userRecent"></small>
+            </article>
+            <article class="stat-card">
+                <span>Conversations</span>
+                <strong id="conversationTotal">—</strong>
+                <small id="conversationRecent"></small>
+            </article>
+            <article class="stat-card">
+                <span>Logged activity</span>
+                <strong id="activityTotal">—</strong>
+                <small id="activityFailed"></small>
+            </article>
+            <article class="stat-card">
+                <span>Paid orders</span>
+                <strong id="paymentPaid">—</strong>
+                <small id="paymentSummary"></small>
+            </article>
+        </section>
+
+        <section class="quick-links" aria-label="Admin sections">
+            <a class="quick-link" href="/admin-users.html">
+                <span class="eyebrow">ACCOUNTS</span>
+                <strong>Users</strong>
+                <small>See recent signups and account creation dates.</small>
+            </a>
+            <a class="quick-link" href="/admin-activity.html">
+                <span class="eyebrow">DIAGNOSTICS</span>
+                <strong>Activity</strong>
+                <small>Inspect prompts, replies, generation outcomes, and errors.</small>
+            </a>
+            <a class="quick-link" href="/admin-payments.html">
+                <span class="eyebrow">BILLING</span>
+                <strong>Payments</strong>
+                <small>Review order status and paid totals.</small>
+            </a>
+            <a class="quick-link" href="/admin-conversations.html">
+                <span class="eyebrow">CHAT HISTORY</span>
+                <strong>Conversations</strong>
+                <small>Open stored conversations, including older history.</small>
+            </a>
+        </section>
+    </main>
+    <script src="/admin.js"></script>
+</body>
+</html>
